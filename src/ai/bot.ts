@@ -2,7 +2,7 @@ import { DAMAGE } from '../data/damage';
 import { FACTIONS } from '../data/factions';
 import type { ArmorType, BuildingDef } from '../data/types';
 import * as L from '../sim/layout';
-import { MAX_RANK, len2d, type Building, type World } from '../sim/world';
+import { MAX_RANK, RESERVE_CAP, len2d, type Building, type World } from '../sim/world';
 
 export type Difficulty = 'easy' | 'normal' | 'hard';
 
@@ -11,6 +11,13 @@ const THINK: Record<Difficulty, number> = { easy: 2.6, normal: 1.4, hard: 0.7 };
 const NOISE: Record<Difficulty, number> = { easy: 1.2, normal: 0.35, hard: 0.1 };
 /** AI gold income multiplier. Below 1 on Normal to offset the bot's instant, perfect build orders. */
 export const INCOME_MULT: Record<Difficulty, number> = { easy: 0.75, normal: 0.9, hard: 1.1 };
+
+/** Wave size the bot waits for, as a fraction of the unit bar (picked at random in this range per wave). */
+const WAVE_SIZE: Record<Difficulty, [number, number]> = { easy: [0.2, 0.45], normal: [0.45, 0.75], hard: [0.55, 0.85] };
+/** Longest the bot holds units before sending whatever it has (seconds). */
+const MAX_HOLD: Record<Difficulty, number> = { easy: 14, normal: 28, hard: 36 };
+/** Enemy pressure near its own grid that makes the bot dump its unit bar to defend. */
+const DEFEND_AT: Record<Difficulty, number> = { easy: 7, normal: 4, hard: 3 };
 
 type Plan = { type: 'build'; def: BuildingDef; since: number } | { type: 'upgrade'; bid: number; since: number };
 
@@ -24,6 +31,10 @@ export class Bot {
   enabled = true;
   /** false = never plays Commander Cards (screenshot autopilot) */
   useCards = true;
+  /** false = units march as soon as they're trained (old behaviour, for A/B sims) */
+  waves = true;
+  private waveAt = -1;
+  private heldSince = 0;
 
   constructor(private w: World, readonly pid: number, readonly difficulty: Difficulty) {
     this.t = THINK[difficulty] * (0.3 + 0.1 * pid);
@@ -53,6 +64,7 @@ export class Bot {
     }
 
     if (fac.mechanic === 'gale' && w.canGale(p.id) && this.threatLevel() >= 6) w.gale(p.id);
+    this.manageReserve();
     if (this.useCards) this.playCards();
 
     if (!this.plan) this.plan = this.choose(mine);
@@ -72,6 +84,35 @@ export class Bot {
       if (!b || b.rank >= MAX_RANK) this.plan = null;
       else if (w.upgrade(p.id, b.id)) this.plan = null;
       else if (w.time - plan.since > 18) this.plan = null;
+    }
+  }
+
+  /**
+   * Unit bar: hold units until a wave of the chosen size is ready, then send them together.
+   * Dump everything early when the enemy is at the door, or when units have waited too long.
+   */
+  private manageReserve() {
+    const w = this.w;
+    const p = w.players[this.pid];
+    if (!this.waves) {
+      if (!p.autoDeploy) w.setAutoDeploy(p.id, true);
+      return;
+    }
+    if (!p.reserve.length) {
+      this.heldSince = w.time;
+      return;
+    }
+    if (this.waveAt < 0) {
+      const [lo, hi] = WAVE_SIZE[this.difficulty];
+      this.waveAt = RESERVE_CAP * (lo + (hi - lo) * w.rng.next());
+    }
+    const defend = this.threatLevel() >= DEFEND_AT[this.difficulty];
+    const ready = w.reserveSupply(p.id) >= this.waveAt;
+    const stale = w.time - this.heldSince > MAX_HOLD[this.difficulty];
+    if (defend || ready || stale) {
+      w.deploy(p.id);
+      this.waveAt = -1;
+      this.heldSince = w.time;
     }
   }
 

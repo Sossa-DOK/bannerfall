@@ -240,3 +240,29 @@ table.dmg td.bad { background: #5a1f24; color: #ffb8b8; }
 .compact #net { font-size: 17px; }
 .compact .online-panel { width: 780px; }
 .compact #online-status { font-size: 17px; }
+
+/* ---------- unit bar (wave deployment) ---------- */
+#unitbar { pointer-events: auto; display: flex; align-items: stretch; gap: 4px; background: #121a33e6; border: 1px solid #34436e; border-radius: 8px; padding: 3px; }
+#unitbar.full { border-color: #ffd84a; }
+#unitbar.auto { opacity: 0.75; }
+#unit-chips { display: flex; gap: 3px; align-items: center; font-size: 11px; color: #9fb0d0; padding: 0 4px; min-width: 60px; }
+#unit-chips button { display: flex; align-items: center; gap: 2px; background: #1c2747; border: 1px solid #34436e; border-radius: 6px; padding: 1px 5px 1px 2px; }
+#unit-chips button:hover { border-color: #6d86c9; }
+#unit-chips canvas { width: 22px; height: 22px; }
+#unit-chips b { font-size: 13px; }
+#deploy-btn { position: relative; overflow: hidden; background: #6b2a1c; border: 1px solid #e07a4a; border-radius: 6px; padding: 2px 10px; font-size: 13px; font-weight: 700; white-space: nowrap; display: flex; flex-direction: column; align-items: center; justify-content: center; line-height: 1.15; }
+#deploy-btn .k { font-weight: 400; font-size: 10px; color: #ffc9b0; }
+#deploy-btn .cnt { font-size: 10px; font-weight: 400; color: #ffd9c9; }
+#deploy-btn i { position: absolute; left: 0; bottom: 0; height: 3px; background: #ffd84a; }
+#deploy-btn:disabled { opacity: 0.5; cursor: default; }
+#unitbar.full #deploy-btn { animation: tutglow 1s ease-in-out infinite; }
+#auto-btn { background: #1c2747; border: 1px solid #34436e; border-radius: 6px; padding: 2px 8px; font-size: 12px; color: #9fb0d0; }
+#auto-btn.on { background: #2c4a8f; border-color: #5a7bd0; color: #eef2ff; }
+.compact #unit-chips { font-size: 15px; }
+.compact #unit-chips button { min-height: 50px; padding: 2px 8px 2px 4px; }
+.compact #unit-chips canvas { width: 30px; height: 30px; }
+.compact #unit-chips b { font-size: 18px; }
+.compact #deploy-btn { font-size: 19px; min-height: 54px; padding: 2px 16px; }
+.compact #deploy-btn .cnt { font-size: 14px; }
+.compact #auto-btn { font-size: 16px; padding: 0 12px; }
+.touch #deploy-btn .k { display: none; }

@@ -9,6 +9,8 @@ export type Command =
   | { k: 'upgrade'; bid: number }
   | { k: 'overclock'; bid: number }
   | { k: 'gale' }
+  | { k: 'deploy'; unit?: string }
+  | { k: 'auto'; on: boolean }
   | { k: 'cast'; idx: number; x: number; y: number };
 
 export function applyCommand(w: World, pid: number, c: Command): boolean {
@@ -23,6 +25,10 @@ export function applyCommand(w: World, pid: number, c: Command): boolean {
       return w.gale(pid);
     case 'cast':
       return w.cast(pid, c.idx, c.x, c.y);
+    case 'deploy':
+      return w.deploy(pid, c.unit);
+    case 'auto':
+      return w.setAutoDeploy(pid, c.on);
   }
 }
 
@@ -46,6 +52,9 @@ export function worldHash(w: World): number {
     mix(b.rank);
   }
   for (const c of w.cores) mix(c.hp);
-  for (const p of w.players) mix(p.gold);
+  for (const p of w.players) {
+    mix(p.gold);
+    mix(p.reserve.length);
+  }
   return h;
 }

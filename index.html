@@ -40,7 +40,13 @@
       </div>
 
       <div id="scout" class="hud"></div>
-      <div id="actionbar" class="hud"><div id="cardbar"></div><button id="cancel-btn" class="hidden">✕ Cancel</button></div>
+      <div id="actionbar" class="hud">
+        <div id="unitbar" title="Unit bar: trained units wait here. Deploy them together as a wave.">
+          <div id="unit-chips"></div>
+          <button id="deploy-btn"></button>
+          <button id="auto-btn" title="Auto-send: units march as soon as they are trained (A)">Auto</button>
+        </div>
+        <div id="cardbar"></div><button id="cancel-btn" class="hidden">✕ Cancel</button></div>
       <div id="toast" class="hud"></div>
 
       <div id="menu" class="overlay">

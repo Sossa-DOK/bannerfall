@@ -1,6 +1,7 @@
 import Peer, { type DataConnection } from 'peerjs';
 import { CARDS } from '../data/cards';
 import { FACTIONS } from '../data/factions';
+import { RESERVE_CAP } from '../sim/world';
 
 /**
  * Peer-to-peer connection for online 1v1 (WebRTC data channel via PeerJS).
@@ -13,7 +14,7 @@ const CODE_CHARS = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'; // no 0/O/1/I
 
 /** Both players must run the same game data, or the simulations would drift apart. */
 export const NET_VERSION = (() => {
-  const s = JSON.stringify([FACTIONS, CARDS]);
+  const s = JSON.stringify([FACTIONS, CARDS, RESERVE_CAP]);
   let h = 2166136261;
   for (let i = 0; i < s.length; i++) h = Math.imul(h ^ s.charCodeAt(i), 16777619);
   return (h >>> 0).toString(36);

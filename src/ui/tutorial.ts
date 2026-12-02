@@ -88,9 +88,10 @@ export class Tutorial {
         done: () => mine(melee.id).length > 0,
       },
       {
-        text: `Barracks spawn units on a timer (the white bar under the building). Watch your <b>${melee.spawn!.unit.name}s</b> march across the bridge.`,
-        done: () => w.units.some((u) => u.owner === me.id) && this.t > 4,
-        auto: 14,
+        text: `Barracks train units on a timer (the white bar under the building). New <b>${melee.spawn!.unit.name}s</b> wait in your <b>unit bar</b> (bottom centre). Press <b>D</b> or tap <b>⚔ Deploy</b> to send them across the bridge together as a wave. Bigger waves hit harder, but a full bar sends new units on their own.`,
+        glow: '#unitbar',
+        done: () => w.units.some((u) => u.owner === me.id) && this.t > 2,
+        auto: 45,
       },
       {
         text: `The enemy just built a <b>${enemyLead.name}</b>. It sends <b>${enemyUnit.name}s</b> with ${armChip(enemyUnit.armor)} armor.<br><b>${counter.name}</b> units deal extra damage to ${cap(enemyUnit.armor)} — press <b>${counterIdx}</b> and build one.`,
@@ -98,6 +99,7 @@ export class Tutorial {
         grid: 'grid',
         enter: () => {
           const ep = w.players[enemyPid];
+          ep.autoDeploy = true; // the paused tutorial bot can't send waves, so its units march at once
           ep.gold = Math.max(ep.gold, enemyLead.cost);
           const g = w.grid(enemyPid);
           w.place(enemyPid, enemyLead.id, 0, g.rows - 2);
@@ -209,6 +211,7 @@ export class Tutorial {
       if (b.enabled) continue;
       b.enabled = true;
       w.players[b.pid].gold = Math.min(w.players[b.pid].gold, 200);
+      w.players[b.pid].autoDeploy = false;
     }
   }
 

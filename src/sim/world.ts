@@ -27,6 +27,14 @@ const AGGRO = 150;
 const UNIT_CAP_PER_PLAYER = 55;
 /** After this many seconds, all damage ramps up +15% per minute so stalemates end. */
 export const OVERTIME_AT = 12 * 60;
+/**
+ * Home-defence kill bounty (comeback mechanic). Kills made on your own side of the map pay extra,
+ * so a side being pushed back earns more for holding the line. Position is the victim's x as a
+ * fraction of the core-to-core distance, measured from the killer's core (0 = own core, 1 = enemy core).
+ * No bonus past zoneStart, ramping linearly to +bonus at fullAt and closer. Set bonus to 0 to turn it off.
+ * (An object rather than consts so balance scripts can sweep it.)
+ */
+export const KILL_HOME = { bonus: 0.5, zoneStart: 0.5, fullAt: 0.25 };
 const CORE_TOWER: TowerDef = { dmg: 32, cooldown: 0.8, range: 210, attack: 'normal', hitsAir: true, splash: 30 };
 
 /** sqrt(dx²+dy²). Not Math.hypot: its result can differ between browsers, which would desync online play. */
@@ -254,6 +262,13 @@ export class World {
     const mine = this.cores[team].hp / this.cores[team].maxHp;
     const theirs = this.cores[1 - team].hp / this.cores[1 - team].maxHp;
     return theirs - mine >= 0.2 ? 1.4 : 1;
+  }
+
+  /** Bounty multiplier for a kill at x by `team`: bigger the closer the kill is to that team's own core. */
+  homeKillMult(team: number, x: number) {
+    const frac = Math.abs(x - L.CORE_X[team]) / (L.CORE_X[1] - L.CORE_X[0]);
+    const t = (KILL_HOME.zoneStart - frac) / (KILL_HOME.zoneStart - KILL_HOME.fullAt);
+    return 1 + KILL_HOME.bonus * Math.min(1, Math.max(0, t));
   }
 
   upgradeCost(b: Building) {
@@ -861,18 +876,20 @@ export class World {
       this.onUnitDeath(u);
       if (u.echo) return dealt; // Echoes give no bounty
     }
-    const bounty = e.kind === 'unit' ? (e as Unit).def.bounty : Math.floor((e as Building).def.cost * 0.1);
     const killerTeam = 1 - e.team;
+    const baseBounty = e.kind === 'unit' ? (e as Unit).def.bounty : Math.floor((e as Building).def.cost * 0.1);
+    // Not rounded (like income): rounding would eat most of the bonus on 3-6 gold bounties.
+    const bounty = baseBounty * this.homeKillMult(killerTeam, e.x);
     if (owner >= 0) {
       this.players[owner].gold += bounty;
       this.players[owner].kills++;
-      this.emit({ type: 'bounty', x: e.x, y: e.y, amount: bounty, owner });
+      this.emit({ type: 'bounty', x: e.x, y: e.y, amount: Math.round(bounty), owner });
     } else {
       const team = this.players.filter((p) => p.team === killerTeam);
-      const share = Math.floor(bounty / team.length);
+      const share = bounty / team.length;
       for (const p of team) {
         p.gold += share;
-        this.emit({ type: 'bounty', x: e.x, y: e.y, amount: share, owner: p.id });
+        this.emit({ type: 'bounty', x: e.x, y: e.y, amount: Math.round(share), owner: p.id });
       }
     }
     return dealt;

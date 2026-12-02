@@ -157,6 +157,8 @@ const hud = new Hud(stage, {
   overclock: () => doOverclock(),
   ability: () => doAbility(),
   card: (i) => useCard(i),
+  deploy: (unit) => doDeploy(unit),
+  toggleAuto: () => doToggleAuto(),
   setSpeed: (n) => (speed = n),
   togglePause: () => setPaused(!paused),
 });
@@ -271,9 +273,27 @@ function act(c: Command): boolean {
     case 'cast':
       ok = w.canCast(me, c.idx).ok && w.validCardTarget(me, c.idx, c.x, c.y);
       break;
+    case 'deploy':
+      ok = w.players[me].reserve.some((r) => !c.unit || r.unit.id === c.unit);
+      break;
+    case 'auto':
+      ok = true;
+      break;
   }
   if (ok) online.ls.queue(c);
   return ok;
+}
+
+function doDeploy(unit?: string) {
+  if (!match || (paused && !online) || match.world.winner !== null) return;
+  if (!act({ k: 'deploy', unit })) toast('No units waiting in your unit bar');
+}
+
+function doToggleAuto() {
+  if (!match || match.world.winner !== null) return;
+  const on = !match.world.players[match.humanId].autoDeploy;
+  act({ k: 'auto', on });
+  toast(on ? 'Auto-send on: units march as soon as they are trained' : 'Auto-send off: units wait in your unit bar');
 }
 
 function doUpgrade() {
@@ -508,6 +528,8 @@ window.addEventListener('keydown', (e) => {
   } else if (e.key === 'u' || e.key === 'U') doUpgrade();
   else if (e.key === 'o' || e.key === 'O') doOverclock();
   else if (e.key === 'g' || e.key === 'G') doAbility();
+  else if (e.key === 'd' || e.key === 'D') doDeploy();
+  else if (e.key === 'a' || e.key === 'A') doToggleAuto();
   else if (e.key === 'm' || e.key === 'M') toggleAudio('muted');
 });
 
@@ -855,7 +877,9 @@ function afterTick(now: number) {
       toast(msg);
     }
   for (const ev of w.events)
-    if (ev.type === 'card' && ev.owner !== me) {
+    if (ev.type === 'wave' && w.players[ev.owner].team !== w.players[me].team && ev.n >= 6) {
+      toast(`⚔ ${w.players[ev.owner].name} sent a wave of ${ev.n}!`);
+    } else if (ev.type === 'card' && ev.owner !== me) {
       const c = getCard(ev.card);
       toast(`${w.players[ev.owner].name} played ${c.icon} ${c.name}`);
     }

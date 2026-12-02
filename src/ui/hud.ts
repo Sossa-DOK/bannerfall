@@ -1,9 +1,10 @@
 import { cap, strongVs, weakVs } from '../data/damage';
 import { CARD_UNLOCK, getCard } from '../data/cards';
 import { FACTIONS } from '../data/factions';
-import { drawBuildingIcon } from '../render/shapes';
+import { drawBuildingIcon, drawUnitShape } from '../render/shapes';
+import { TEAM_COLORS } from '../render/renderer';
 import type { BuildingDef } from '../data/types';
-import { OVERTIME_AT, TIER_TIMES, INCOME_INTERVAL, MAX_RANK, OVERCLOCK_TIME, rankMult, type Building, type World } from '../sim/world';
+import { OVERTIME_AT, TIER_TIMES, INCOME_INTERVAL, MAX_RANK, OVERCLOCK_TIME, RESERVE_CAP, rankMult, type Building, type World } from '../sim/world';
 
 export interface HudHandlers {
   selectBuild(def: BuildingDef | null): void;
@@ -11,6 +12,9 @@ export interface HudHandlers {
   overclock(): void;
   ability(): void;
   card(idx: number): void;
+  /** send units from the unit bar: one type, or all when omitted */
+  deploy(unit?: string): void;
+  toggleAuto(): void;
   setSpeed(n: number): void;
   togglePause(): void;
 }
@@ -47,6 +51,58 @@ export class Hud {
     $('#sel-upgrade', root).addEventListener('click', () => this.h.upgrade());
     $('#sel-overclock', root).addEventListener('click', () => this.h.overclock());
     $('#ability-btn', root).addEventListener('click', () => this.h.ability());
+    $('#deploy-btn', root).addEventListener('click', () => this.h.deploy());
+    $('#auto-btn', root).addEventListener('click', () => this.h.toggleAuto());
+    $('#unit-chips', root).addEventListener('click', (e) => {
+      const b = (e.target as HTMLElement).closest<HTMLElement>('[data-unit]');
+      if (b) this.h.deploy(b.dataset.unit);
+    });
+  }
+
+  private chipsKey = '';
+
+  /** Unit bar: one chip per unit type waiting (tap to send just that type), a fill meter and Deploy all. */
+  private updateUnitBar(w: World, humanId: number) {
+    const p = w.players[humanId];
+    const counts = new Map<string, { n: number; def: (typeof p.reserve)[number]['unit'] }>();
+    for (const r of p.reserve) {
+      const c = counts.get(r.unit.id);
+      if (c) c.n++;
+      else counts.set(r.unit.id, { n: 1, def: r.unit });
+    }
+    const key = [...counts].map(([id, c]) => `${id}:${c.n}`).join(',');
+    if (key !== this.chipsKey) {
+      this.chipsKey = key;
+      const box = $('#unit-chips', this.root);
+      box.replaceChildren(
+        ...[...counts].map(([id, c]) => {
+          const b = document.createElement('button');
+          b.dataset.unit = id;
+          b.title = `Send only ${c.def.name}s`;
+          const cv = document.createElement('canvas');
+          cv.width = 44;
+          cv.height = 44;
+          const cx = cv.getContext('2d')!;
+          cx.scale(2, 2);
+          drawUnitShape(cx, id, 11, 11, Math.min(8, c.def.size * 0.75), TEAM_COLORS[p.team], 1.5, p.team === 0 ? 1 : -1);
+          const n = document.createElement('b');
+          n.textContent = String(c.n);
+          b.append(cv, n);
+          return b;
+        }),
+      );
+      if (!counts.size) box.textContent = 'Unit bar empty';
+    }
+    const used = w.reserveSupply(humanId);
+    const full = used >= RESERVE_CAP - 0.5;
+    const bar = $('#unitbar', this.root);
+    bar.classList.toggle('full', full && !p.autoDeploy);
+    bar.classList.toggle('auto', p.autoDeploy);
+    const dep = $<HTMLButtonElement>('#deploy-btn', this.root);
+    dep.disabled = !p.reserve.length;
+    const html = `⚔ Deploy<span class="k"> (D)</span><span class="cnt">${Math.floor(used)}/${RESERVE_CAP}${full && !p.autoDeploy ? ' full' : ''}</span><i style="width:${Math.min(100, (used / RESERVE_CAP) * 100)}%"></i>`;
+    if (dep.innerHTML !== html) dep.innerHTML = html;
+    $('#auto-btn', this.root).classList.toggle('on', p.autoDeploy);
   }
 
   private cardButtons: HTMLButtonElement[] = [];
@@ -92,6 +148,7 @@ export class Hud {
 
   update(w: World, humanId: number, buildDef: BuildingDef | null, sel: Building | null, speed: number, paused: boolean, aiming: number | null = null) {
     const p = w.players[humanId];
+    this.updateUnitBar(w, humanId);
     const key = [Math.floor(p.gold), Math.floor(w.time * 4), buildDef?.id, sel?.id, sel?.rank, Math.round(sel?.hp ?? 0), speed, paused, aiming, p.cards.map((c) => +c.used).join('')].join('|');
     if (key === this.last) return;
     this.last = key;

@@ -13,6 +13,8 @@ Set in the **Shardlands**, a shattered world of floating islands. This is a gray
 | 🪶 **Galewing Aerie** | Fast, fragile, mostly flying | **Gale** (G): blows enemy ground units back and slows them |
 | 🕯️ **Hollow Choir** | Arcane spirits, win long fights | **Echo** (passive): fallen units can rise again as temporary ghosts |
 
+Barracks don't send units straight away: new units wait in your **unit bar** (bottom centre) until you **deploy** them, so you choose when to attack and can hit in big waves. A wave of 6+ supply gets **Charge** (gold pennant): +30% damage and +10% speed while on the enemy's half, so attacking together beats sitting on units to defend. Tap a unit chip in the bar to send only that type (say, tanks first, then ranged). The bar holds 14 supply (a two-unit swarm spawn counts as one), so you can't bank an army forever: once it's full, new units march on their own. Turn on **Auto** to have every unit march as soon as it's trained. Bots stockpile and send waves too, and dump their bar early to defend.
+
 Before each match you pick **3 Commander Cards**: one-shot powers usable once each from 1:00. Each faction has 3 of its own (for example Gearstorm, Pollen Cloud, Feather Storm, Funeral Bell), plus 2 that any faction can take (Rally Banner, Heartstone Pulse). Your picks are remembered per faction. Bots bring and play cards too.
 
 Every unit has an **attack type** (Pierce, Normal, Siege, Magic) and an **armor type** (Light, Heavy, Fortified, Arcane), and a damage table decides who beats whom. Press **L** in game for the full legend and suggested counters.
@@ -70,6 +72,8 @@ Screenshots use **screenshot mode**: open `/?shot&f=union&e=bloomkin&mode=1v1&t=
 | **1–8** | Pick a building (or click it in the bottom bar) |
 | **Click** a tile on your grid | Place the selected building (**Shift**-click to place several) |
 | **Click** a building | Select it (shows its info and upgrade options) |
+| **D** | Deploy everything in your unit bar as one wave (click a unit chip to send only that type) |
+| **A** | Toggle Auto-send (units march as soon as they're trained) |
 | **U** | Upgrade the selected building |
 | **O** | Overclock (Union) |
 | **G** | Gale (Aerie) |

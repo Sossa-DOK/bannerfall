@@ -25,6 +25,16 @@ const ECHO_LIFE = 15;
 export const BUILDING_HP_MULT = 2;
 const AGGRO = 150;
 const UNIT_CAP_PER_PLAYER = 55;
+/**
+ * Unit bar: barracks put new units into a per-player reserve instead of sending them at once,
+ * and the player deploys them in waves. The cap is in supply (a 2-unit swarm spawn costs 1 total),
+ * so turtling can't bank a huge army: once the bar is full, new units march straight away.
+ */
+export const RESERVE_CAP = 14;
+/** A wave of at least this much supply gets Charge: stronger on the enemy's half, so attacking waves beat waiting to defend. */
+export const CHARGE_MIN = 6;
+export const CHARGE_DMG = 1.3;
+export const CHARGE_SPEED = 1.1;
 /** After this many seconds, all damage ramps up +15% per minute so stalemates end. */
 export const OVERTIME_AT = 12 * 60;
 /**
@@ -77,6 +87,8 @@ export interface Unit extends Entity {
   attacks: number;
   /** Choir Echo: temporary ghost copy */
   echo: boolean;
+  /** deployed as part of a big wave: Charge bonus on the enemy's half */
+  charge: boolean;
   life: number;
 }
 
@@ -121,6 +133,20 @@ export interface PlayerState {
   cards: { id: string; used: boolean }[];
   /** Lament: this many upcoming deaths become Echoes */
   lament: number;
+  /** Unit bar: trained units waiting to be deployed */
+  reserve: ReserveSlot[];
+  /** true = units march as soon as they're trained (the old behaviour) */
+  autoDeploy: boolean;
+}
+
+/** One unit waiting in a player's unit bar. */
+export interface ReserveSlot {
+  unit: UnitDef;
+  mult: number;
+  /** building that trained it: the unit deploys from there (or the grid front if it's gone) */
+  bid: number;
+  /** share of RESERVE_CAP this unit takes */
+  supply: number;
 }
 
 export interface PlayerConfig {
@@ -131,6 +157,7 @@ export interface PlayerConfig {
   name: string;
   incomeMult?: number;
   cards?: string[];
+  autoDeploy?: boolean;
 }
 
 /** Timed team-wide effect from a Commander Card. */
@@ -165,6 +192,7 @@ export type SimEvent =
   | { type: 'rank'; x: number; y: number; owner: number; bloom: boolean }
   | { type: 'gale'; team: number }
   | { type: 'heal'; x: number; y: number }
+  | { type: 'wave'; owner: number; n: number; charge: boolean }
   | { type: 'silence'; x: number; y: number; r: number }
   | { type: 'echo'; x: number; y: number }
   | { type: 'stun'; x: number; y: number }
@@ -212,6 +240,7 @@ export class World {
       id: i, team: p.team, slot: p.slot, faction: p.faction, gold: START_GOLD, isHuman: p.isHuman,
       incomeMult: p.incomeMult ?? 1, name: p.name, kills: 0, built: 0, abilityCd: 20,
       cards: (p.cards ?? []).map((id) => ({ id, used: false })), lament: 0,
+      reserve: [], autoDeploy: p.autoDeploy ?? false,
     }));
     this.cores = [0, 1].map((team) => ({
       id: this.nextId++, kind: 'core' as const, team, x: L.CORE_X[team], y: L.LANE_Y,
@@ -269,6 +298,13 @@ export class World {
     const frac = Math.abs(x - L.CORE_X[team]) / (L.CORE_X[1] - L.CORE_X[0]);
     const t = (KILL_HOME.zoneStart - frac) / (KILL_HOME.zoneStart - KILL_HOME.fullAt);
     return 1 + KILL_HOME.bonus * Math.min(1, Math.max(0, t));
+  }
+
+  /** Supply used in a player's unit bar (0..RESERVE_CAP). */
+  reserveSupply(pid: number) {
+    let n = 0;
+    for (const r of this.players[pid].reserve) n += r.supply;
+    return n;
   }
 
   upgradeCost(b: Building) {
@@ -461,6 +497,35 @@ export class World {
     return true;
   }
 
+  /** Send units from the unit bar: all of them, or only one unit type. Returns false if nothing was sent. */
+  deploy(pid: number, unitId?: string): boolean {
+    const p = this.players[pid];
+    const go = unitId ? p.reserve.filter((r) => r.unit.id === unitId) : p.reserve;
+    if (!go.length) return false;
+    p.reserve = unitId ? p.reserve.filter((r) => r.unit.id !== unitId) : [];
+    const g = this.grid(pid);
+    const fx = p.team === 0 ? g.x + g.w : g.x;
+    let supply = 0;
+    for (const r of go) supply += r.supply;
+    const charge = supply >= CHARGE_MIN - 1e-6;
+    for (const r of go) {
+      const b = this.buildings.find((x) => x.id === r.bid && x.alive);
+      const x = b ? b.x : fx;
+      const y = b ? b.y : L.LANE_Y;
+      this.spawnAt(pid, r.unit, x + this.rng.range(-10, 10), y + this.rng.range(-10, 10), r.mult);
+      this.units[this.units.length - 1].charge = charge;
+    }
+    this.emit({ type: 'wave', owner: pid, n: go.length, charge });
+    return true;
+  }
+
+  setAutoDeploy(pid: number, on: boolean): boolean {
+    const p = this.players[pid];
+    p.autoDeploy = on;
+    if (on && p.reserve.length) this.deploy(pid);
+    return true;
+  }
+
   private rankUp(b: Building, bloom: boolean) {
     const old = b.maxHp;
     b.rank++;
@@ -491,6 +556,7 @@ export class World {
     const teamCount = [0, 0];
     this.teamCap = [0, 1].map((t) => UNIT_CAP_PER_PLAYER * this.players.filter((p) => p.team === t).length);
     for (const u of this.units) teamCount[u.team]++;
+    for (const p of this.players) teamCount[p.team] += p.reserve.length;
 
     for (const b of this.buildings) this.updateBuilding(b, dt, teamCount);
     for (const c of this.cores) this.updateTower(c, CORE_TOWER, c.team, -1, 1, dt);
@@ -543,6 +609,12 @@ export class World {
   }
 
   private spawnUnit(b: Building, def: UnitDef) {
+    const p = this.players[b.owner];
+    const supply = 1 / (b.def.spawn?.count ?? 1);
+    if (!p.autoDeploy && this.reserveSupply(p.id) + supply <= RESERVE_CAP + 1e-6) {
+      p.reserve.push({ unit: def, mult: rankMult(b.rank), bid: b.id, supply });
+      return;
+    }
     this.spawnAt(b.owner, def, b.x + this.rng.range(-8, 8), b.y + this.rng.range(-8, 8), rankMult(b.rank));
   }
 
@@ -555,7 +627,7 @@ export class World {
       hp, maxHp: hp, radius: def.size, armor: def.armor, flying: !!def.flying, alive: true,
       mult: m, cd: 0, target: null, retarget: 0, slowT: 0, slowPct: 0, rootT: 0, lastHurt: -99,
       abilityT: (def.root?.every ?? def.silence?.every ?? 0) * 0.5,
-      stunT: 0, curseT: 0, curseMult: 1, attacks: 0, echo: false, life: 0,
+      stunT: 0, curseT: 0, curseMult: 1, attacks: 0, echo: false, life: 0, charge: false,
     });
   }
 
@@ -657,7 +729,7 @@ export class World {
       if (gap <= d.range) {
         if (u.cd <= 0) {
           u.cd = d.cooldown / this.attackSpeedMult(u);
-          const dmg = d.dmg * u.mult * (d.dive && u.attacks === 0 ? 2 : 1);
+          const dmg = d.dmg * u.mult * (d.dive && u.attacks === 0 ? 2 : 1) * (this.charging(u) ? CHARGE_DMG : 1);
           u.attacks++;
           // Pollen Cloud: 40% of attacks miss
           if (this.zones.length && this.inEnemyZone(u, 'pollen') && this.rng.next() < 0.4) return;
@@ -688,8 +760,13 @@ export class World {
     }
   }
 
+  /** Charge is on while a wave unit is on the enemy's half of the bridge. */
+  charging(u: Unit) {
+    return u.charge && (u.team === 0 ? u.x > L.W / 2 : u.x < L.W / 2);
+  }
+
   private speedMult(u: Unit) {
-    let m = 1;
+    let m = this.charging(u) ? CHARGE_SPEED : 1;
     if (this.buffs.length) {
       if (this.hasBuff(u.team, 'rally')) m *= 1.25;
       if (u.flying && this.hasBuff(u.team, 'tailwind')) m *= 1.4;

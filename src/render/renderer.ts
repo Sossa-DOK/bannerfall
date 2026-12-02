@@ -330,6 +330,23 @@ export class Renderer {
     if (u.echo) c.globalAlpha = 0.5;
     drawUnitShape(c, u.def.id, u.x, y, r, u.echo ? '#a8ffe0' : TEAM_COLORS[u.team], r >= 13 ? 3 : 2, u.team === 0 ? 1 : -1);
     c.globalAlpha = 1;
+    if (u.charge && (u.team === 0 ? u.x > L.W / 2 : u.x < L.W / 2)) {
+      // Charge: little gold pennant over units from a big wave while they're on the enemy's half
+      const d = u.team === 0 ? 1 : -1;
+      const top = y - r - 9;
+      c.strokeStyle = '#ffd84a';
+      c.fillStyle = '#ffd84a';
+      c.lineWidth = 1;
+      c.beginPath();
+      c.moveTo(u.x, y - r);
+      c.lineTo(u.x, top);
+      c.stroke();
+      c.beginPath();
+      c.moveTo(u.x, top);
+      c.lineTo(u.x + d * 6, top + 2);
+      c.lineTo(u.x, top + 4);
+      c.fill();
+    }
     if (u.stunT > 0) {
       c.strokeStyle = '#ffe066';
       c.lineWidth = 2;

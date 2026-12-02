@@ -46,7 +46,8 @@ for (let g = 0; g < GAMES; g++) {
     const mine = w.buildings.filter((b) => b.owner === s);
     if (r < 0.75 && mine.length) return { k: 'upgrade', bid: mine[Math.floor(rng.next() * mine.length)].id };
     if (r < 0.85 && mine.length) return { k: 'overclock', bid: mine[Math.floor(rng.next() * mine.length)].id };
-    if (r < 0.9) return { k: 'gale' };
+    if (r < 0.88) return { k: 'gale' };
+    if (r < 0.94) return rng.next() < 0.8 ? { k: 'deploy' } : { k: 'auto', on: rng.next() < 0.5 };
     return { k: 'cast', idx: Math.floor(rng.next() * 3), x: 200 + rng.next() * 880, y: 300 + rng.next() * 120 };
   };
   // run up to 12 simulated minutes, frames of 1/60 s with jitter

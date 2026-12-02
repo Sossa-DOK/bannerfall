@@ -68,12 +68,12 @@ const bloomkin: FactionDef = {
     {
       id: 'sprout_patch', name: 'Sprout Patch', short: 'SP', tier: 1, kind: 'barracks', cost: 50, hp: 340,
       desc: 'Spawns 2 Thornlings at a time: a cheap melee swarm.',
-      spawn: { interval: 9, count: 2, unit: { id: 'thornling', name: 'Thornling', hp: 82, dmg: 8, cooldown: 0.8, range: 6, speed: 50, attack: 'normal', armor: 'light', bounty: 3, size: 6 } },
+      spawn: { interval: 9, count: 2, unit: { id: 'thornling', name: 'Thornling', hp: 95, dmg: 8, cooldown: 0.8, range: 6, speed: 50, attack: 'normal', armor: 'light', bounty: 3, size: 6 } },
     },
     {
       id: 'spore_hollow', name: 'Spore Hollow', short: 'SH', tier: 1, kind: 'barracks', cost: 65, hp: 360,
       desc: 'Spawns Puffcaps: ranged spore lobbers with a small splash. Hit air.',
-      spawn: { interval: 10, unit: { id: 'puffcap', name: 'Puffcap', hp: 85, dmg: 14, cooldown: 1.3, range: 115, speed: 40, attack: 'magic', armor: 'light', bounty: 6, size: 7, hitsAir: true, splash: 26 } },
+      spawn: { interval: 10, unit: { id: 'puffcap', name: 'Puffcap', hp: 95, dmg: 14, cooldown: 1.3, range: 115, speed: 40, attack: 'magic', armor: 'light', bounty: 6, size: 7, hitsAir: true, splash: 26 } },
     },
     {
       id: 'bramble_spitter', name: 'Bramble Spitter', short: 'BS', tier: 1, kind: 'tower', cost: 70, hp: 460,

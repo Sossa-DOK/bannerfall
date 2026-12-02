@@ -34,6 +34,11 @@ export const RESERVE_CAP = 14;
 /** A wave of at least this much supply gets Charge: stronger on the enemy's half, so attacking waves beat waiting to defend. */
 export const CHARGE_MIN = 6;
 export const CHARGE_DMG = 1.3;
+/**
+ * Flyers get a smaller Charge. They fly straight at the core over the ground fight, so a charged
+ * air wave spends its whole life on the enemy's half; at the full +30% Aerie won 71% of bot games.
+ */
+export const CHARGE_DMG_AIR = 1.2;
 export const CHARGE_SPEED = 1.1;
 /** After this many seconds, all damage ramps up +15% per minute so stalemates end. */
 export const OVERTIME_AT = 12 * 60;
@@ -729,7 +734,7 @@ export class World {
       if (gap <= d.range) {
         if (u.cd <= 0) {
           u.cd = d.cooldown / this.attackSpeedMult(u);
-          const dmg = d.dmg * u.mult * (d.dive && u.attacks === 0 ? 2 : 1) * (this.charging(u) ? CHARGE_DMG : 1);
+          const dmg = d.dmg * u.mult * (d.dive && u.attacks === 0 ? 2 : 1) * (this.charging(u) ? (u.flying ? CHARGE_DMG_AIR : CHARGE_DMG) : 1);
           u.attacks++;
           // Pollen Cloud: 40% of attacks miss
           if (this.zones.length && this.inEnemyZone(u, 'pollen') && this.rng.next() < 0.4) return;

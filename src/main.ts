@@ -10,6 +10,7 @@ import { NET_VERSION, NetLink } from './net/peer';
 import { audio } from './audio/audio';
 import { platform } from './platform/sdk';
 import { Renderer } from './render/renderer';
+import { Minimap } from './ui/minimap';
 import * as L from './sim/layout';
 import { TICK, TIER_TIMES, type Building } from './sim/world';
 import { Hud } from './ui/hud';
@@ -20,6 +21,8 @@ const $ = <T extends HTMLElement = HTMLElement>(s: string) => document.querySele
 const stage = $('#stage');
 const canvas = $<HTMLCanvasElement>('#game');
 const renderer = new Renderer(canvas);
+const cam = renderer.cam;
+const minimap = new Minimap($<HTMLCanvasElement>('#minimap'), cam);
 
 // ---------- menu state ----------
 const choice = { faction: 'union' as FactionId, enemy: 'random', mode: '1v1' as Mode, difficulty: 'normal' as Difficulty };
@@ -152,6 +155,7 @@ const hud = new Hud(stage, {
     selected = null;
     aiming = null;
     clearPending();
+    if (buildDef) showMyGrid(true);
   },
   upgrade: () => doUpgrade(),
   overclock: () => doOverclock(),
@@ -194,6 +198,7 @@ function startMatch(asTutorial = false, seedOverride?: number, onlineSeats?: Onl
   prevTime = 0;
   prevCore = match.world.cores[match.world.players[match.humanId].team].hp;
   hud.setup(match.world, match.humanId);
+  frameCamera();
   $('#menu').classList.add('hidden');
   $('#end').classList.add('hidden');
   endShown = false;
@@ -201,6 +206,7 @@ function startMatch(asTutorial = false, seedOverride?: number, onlineSeats?: Onl
   if (asTutorial) tutorial = new Tutorial(match, stage, () => (tutorial = null));
   else if (onlineSeats)
     toast(`Online match! You are ${FACTIONS[myFaction].name} on the ${onlineSeats.localSeat === 0 ? 'blue (left)' : 'red (right)'} side.`);
+  else if (zoomed()) toast(`You are ${FACTIONS[choice.faction].name}. Pick a building below, then tap your grid. Drag to look around.`);
   else toast(`You are ${FACTIONS[choice.faction].name}. Press 1 and click a tile on your grid. Press L for the unit legend.`);
   document.body.classList.toggle('online', !!onlineSeats);
   if (onlineSeats) speed = 1;
@@ -383,6 +389,7 @@ function exitToMenu() {
   $('#end').classList.add('hidden');
   $('#pause-menu').classList.add('hidden');
   $('#menu').classList.remove('hidden');
+  frameCamera();
 }
 
 // HUD buttons must never keep keyboard focus: otherwise Space/Enter would
@@ -395,9 +402,14 @@ window.addEventListener('keyup', (e) => {
 });
 
 // ---------- input ----------
-function toWorld(e: PointerEvent) {
+/** canvas-relative pointer position in view px (logical stage px of the canvas) */
+function toView(e: { clientX: number; clientY: number }) {
   const r = canvas.getBoundingClientRect();
-  return { x: ((e.clientX - r.left) / r.width) * L.W, y: ((e.clientY - r.top) / r.height) * L.H };
+  return { x: ((e.clientX - r.left) / r.width) * cam.vw, y: ((e.clientY - r.top) / r.height) * cam.vh };
+}
+function toWorld(e: { clientX: number; clientY: number }) {
+  const v = toView(e);
+  return cam.toWorld(v.x, v.y);
 }
 
 function tileAt(x: number, y: number) {
@@ -409,6 +421,7 @@ function tileAt(x: number, y: number) {
 }
 
 canvas.addEventListener('pointermove', (e) => {
+  if (e.pointerType === 'touch') return; // touch hover = the pending tile, see frame()
   const p = toWorld(e);
   hover = tileAt(p.x, p.y);
   hoverPos = p;
@@ -430,14 +443,69 @@ function cancelAll() {
   clearPending();
 }
 $('#cancel-btn').addEventListener('click', cancelAll);
+
+// ---- touch gestures: drag pans, pinch zooms, a tap that didn't move acts ----
+/** how far (CSS px) a finger may move and still count as a tap */
+const TAP_SLOP = 12;
+const touches = new Map<number, { x: number; y: number; sx: number; sy: number }>();
+let gesture: 'none' | 'tap' | 'pan' | 'pinch' = 'none';
+let pinchStart = { d: 1, z: 1 };
+
 canvas.addEventListener('pointerdown', (e) => {
-  if (!match || match.world.winner !== null || e.button !== 0) return;
+  if (e.pointerType !== 'touch') {
+    if (e.button === 0) tapAt(e, false);
+    return;
+  }
+  canvas.setPointerCapture?.(e.pointerId);
+  touches.set(e.pointerId, { x: e.clientX, y: e.clientY, sx: e.clientX, sy: e.clientY });
+  if (touches.size === 1) gesture = 'tap';
+  else if (touches.size === 2 && zoomed()) {
+    gesture = 'pinch';
+    const [a, b] = [...touches.values()];
+    pinchStart = { d: Math.max(1, Math.hypot(a.x - b.x, a.y - b.y)), z: cam.z };
+  } else gesture = 'none';
+});
+canvas.addEventListener('pointermove', (e) => {
+  const t = touches.get(e.pointerId);
+  if (!t) return;
+  const r = canvas.getBoundingClientRect();
+  const k = cam.vw / r.width; // view px per CSS px
+  if (gesture === 'tap' && Math.hypot(e.clientX - t.sx, e.clientY - t.sy) > TAP_SLOP) gesture = zoomed() ? 'pan' : 'none';
+  if (gesture === 'pan') cam.pan((e.clientX - t.x) * k, (e.clientY - t.y) * k);
+  if (gesture === 'pinch' && touches.size === 2) {
+    const [a0, b0] = [...touches.values()];
+    const midBefore = { x: (a0.x + b0.x) / 2, y: (a0.y + b0.y) / 2 };
+    t.x = e.clientX;
+    t.y = e.clientY;
+    const [a, b] = [...touches.values()];
+    const mid = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
+    const d = Math.max(1, Math.hypot(a.x - b.x, a.y - b.y));
+    const v = toView({ clientX: mid.x, clientY: mid.y });
+    cam.zoomAt(v.x, v.y, (pinchStart.z * d) / pinchStart.d);
+    cam.pan((mid.x - midBefore.x) * k, (mid.y - midBefore.y) * k);
+    return;
+  }
+  t.x = e.clientX;
+  t.y = e.clientY;
+});
+function endTouch(e: PointerEvent, cancelled: boolean) {
+  if (!touches.has(e.pointerId)) return;
+  touches.delete(e.pointerId);
+  if (gesture === 'tap' && !cancelled && touches.size === 0) tapAt(e, true);
+  if (touches.size === 0) gesture = 'none';
+  else if (gesture === 'pinch') gesture = 'none'; // lifting one finger of a pinch must not become a tap
+}
+canvas.addEventListener('pointerup', (e) => endTouch(e, false));
+canvas.addEventListener('pointercancel', (e) => endTouch(e, true));
+
+function tapAt(e: { clientX: number; clientY: number; shiftKey?: boolean }, touch: boolean) {
+  if (!match || match.world.winner !== null) return;
   const w = match.world;
   const p = toWorld(e);
   const t = tileAt(p.x, p.y);
   if (aiming !== null) {
     if (w.validCardTarget(match.humanId, aiming, p.x, p.y)) {
-      if (e.pointerType === 'touch' && !(pendingAim && Math.hypot(pendingAim.x - p.x, pendingAim.y - p.y) < 40)) {
+      if (touch && !(pendingAim && Math.hypot(pendingAim.x - p.x, pendingAim.y - p.y) < 40)) {
         pendingAim = p; // first tap: preview the circle here
         toast('Tap the same spot again to drop it · ✕ Cancel to stop');
         return;
@@ -452,9 +520,14 @@ canvas.addEventListener('pointerdown', (e) => {
     }
     return;
   }
+  if (buildDef && touch && !t) {
+    // a tap that misses the grid must not drop what you were about to build
+    toast(`Tap a tile on your grid to build ${buildDef.name} · ✕ Cancel to stop`);
+    return;
+  }
   if (buildDef && t) {
     const res = w.canPlace(match.humanId, buildDef.id, t.col, t.row);
-    if (res.ok && e.pointerType === 'touch' && !(pendingTile && pendingTile.col === t.col && pendingTile.row === t.row)) {
+    if (res.ok && touch && !(pendingTile && pendingTile.col === t.col && pendingTile.row === t.row)) {
       pendingTile = t; // first tap: show the ghost and range; tap the same tile again to build
       toast(`Tap the same tile again to build ${buildDef.name}`);
       return;
@@ -464,11 +537,11 @@ canvas.addEventListener('pointerdown', (e) => {
       act({ k: 'place', def: buildDef.id, col: t.col, row: t.row });
       audio.play('build', p.x);
       if (!e.shiftKey) buildDef = null; // shift-click to place several
-    } else if (res.reason === 'Tile taken') {
+    } else if (res.reason === 'Tile taken' && !touch) {
       buildDef = null;
       selected = w.buildingAt(match.humanId, t.col, t.row) ?? null;
     } else {
-      toast(res.reason!);
+      toast(res.reason === 'Tile taken' ? `That tile is taken: pick an empty one for ${buildDef.name}` : res.reason!);
       audio.play('error');
     }
     return;
@@ -476,7 +549,7 @@ canvas.addEventListener('pointerdown', (e) => {
   // select any building under the cursor (yours or not, for info)
   selected = w.buildings.find((b) => Math.abs(b.x - p.x) < L.TILE / 2 && Math.abs(b.y - p.y) < L.TILE / 2) ?? null;
   buildDef = null;
-});
+}
 
 window.addEventListener('keydown', (e) => {
   if (e.target instanceof HTMLInputElement) {
@@ -514,6 +587,7 @@ window.addEventListener('keydown', (e) => {
     buildDef = buildDef === d ? null : d;
     selected = null;
     aiming = null;
+    if (buildDef) showMyGrid(true);
   } else if (cardKey >= 0 && e.key.length === 1) {
     useCard(cardKey);
   } else if (e.key === 'Escape') {
@@ -546,6 +620,48 @@ function touchDevice() {
   return lastPointer === 'touch' || window.matchMedia('(pointer: coarse)').matches;
 }
 
+let layoutTouch = false;
+/** is the battlefield zoomed/pannable (touch layout)? */
+function zoomed() {
+  return layoutTouch;
+}
+
+/** HUD-free band of the stage (view px): below the top bar, above the unit/card bar */
+const BAND_TOP = 88; // top bar + the scout hint line under it
+const BAND_BOTTOM = 530;
+
+/** Default touch view: zoom so your grid and the lane next to it fill the free band, on your side. */
+function frameCamera() {
+  if (!zoomed()) return;
+  const band = BAND_BOTTOM - BAND_TOP;
+  if (!match) {
+    // menu backdrop: whole bridge, centred
+    cam.zoomAt(0, 0, cam.zMin);
+    cam.lookAt(L.W / 2, L.LANE_Y, cam.vw / 2, cam.vh / 2);
+    return;
+  }
+  const p = match.world.players[match.humanId];
+  const g = L.gridRect(p.team, p.slot);
+  // vertical span to keep in view: your grid (with its name label) + the lane
+  const top = Math.min(g.y - 22, L.LANE_Y - L.LANE_HALF - 8);
+  const bottom = Math.max(g.y + g.h + 22, L.LANE_Y + L.LANE_HALF + 8);
+  cam.zoomAt(0, 0, band / (bottom - top));
+  const cx = p.team === 0 ? 0 : L.W;
+  cam.lookAt(cx, (top + bottom) / 2, p.team === 0 ? 0 : cam.vw, (BAND_TOP + BAND_BOTTOM) / 2);
+}
+
+/** Touch: make sure your build grid is on screen (e.g. after picking a building). */
+function showMyGrid(smooth: boolean) {
+  if (!zoomed() || !match) return;
+  const p = match.world.players[match.humanId];
+  const g = L.gridRect(p.team, p.slot);
+  const r = { x: g.x - 10, y: g.y - 22, w: g.w + 20, h: g.h + 30 };
+  if (cam.shows(r, BAND_TOP, BAND_BOTTOM)) return;
+  const mid = (BAND_TOP + BAND_BOTTOM) / 2;
+  if (p.team === 0) cam.lookAt(r.x - 50, r.y + r.h / 2, 0, mid, smooth);
+  else cam.lookAt(r.x + r.w + 50, r.y + r.h / 2, cam.vw, mid, smooth);
+}
+
 /** widest logical stage: on extra-wide screens (phones in landscape with the browser bar showing)
  *  the HUD spreads into the side margins instead of everything shrinking to fit the height */
 const MAX_STAGE_W = 1920;
@@ -559,10 +675,25 @@ function fit() {
   const sw = Math.round(Math.min(MAX_STAGE_W, Math.max(L.W, (w / h) * L.H)));
   const s = Math.min(w / sw, h / L.H);
   stage.style.width = `${sw}px`;
-  canvas.style.left = `${(sw - L.W) / 2}px`;
   stage.style.transform = `translate(${r.left + (w - sw * s) / 2}px, ${r.top + (h - L.H * s) / 2}px) scale(${s})`;
-  renderer.resize(s);
   const touch = touchDevice();
+  const wasZoomed = zoomed();
+  if (touch) {
+    // touch: the canvas fills the whole stage and the camera zooms in, so tiles are finger-sized
+    // and pixel art is big. Zoom range: whole bridge width .. tiles about 64 CSS px.
+    canvas.style.left = '0px';
+    canvas.style.width = `${sw}px`;
+    renderer.resize(s, sw, L.H);
+    cam.setView(sw, L.H, sw / L.W, Math.max(sw / L.W, 1.6 / s));
+  } else {
+    canvas.style.left = `${(sw - L.W) / 2}px`;
+    canvas.style.width = `${L.W}px`;
+    renderer.resize(s);
+    cam.reset();
+    cam.setView(L.W, L.H, 1, 1);
+  }
+  layoutTouch = touch;
+  if (touch && !wasZoomed) frameCamera();
   // bigger HUD when the stage is shrunk (phones, small iframes like 821x462) or on touch screens
   document.body.classList.toggle('compact', s < 0.8 || touch);
   document.body.classList.toggle('touch', touch);
@@ -619,7 +750,10 @@ function frame(nowMs: number) {
       const c = getCard(w.players[match.humanId].cards[aiming].id);
       aim = { x: hoverPos.x, y: hoverPos.y, r: c.radius ?? 22, valid: w.validCardTarget(match.humanId, aiming, hoverPos.x, hoverPos.y) };
     }
+    minimap.el.classList.toggle('hidden', !zoomed());
+    cam.update(dt);
     renderer.draw(w, { humanId: match.humanId, hover, buildDef, selected, highlight, aim }, now);
+    if (zoomed()) minimap.draw(w, match.humanId);
     hud.update(w, match.humanId, buildDef, selected, speed, paused, aiming);
     scoutT -= dt;
     if (scoutT <= 0) {
@@ -628,6 +762,7 @@ function frame(nowMs: number) {
     }
   } else {
     // menu backdrop: bots fighting a 2v2 in the background
+    minimap.el.classList.add('hidden');
     let idle = idleWorld;
     if (idle.world.winner !== null) idle = idleWorld = newIdle();
     idle.step();
@@ -1064,6 +1199,21 @@ function runScreenshotMode(q: URLSearchParams) {
   $('#scout').innerHTML = scoutHint(w, m.humanId);
   hud.update(w, m.humanId, null, selected, 1, false, null);
   renderer.draw(w, { humanId: m.humanId, hover: null, buildDef: null, selected, highlight: null, aim: null }, nowS);
+  if (zoomed()) {
+    minimap.el.classList.remove('hidden');
+    minimap.draw(w, m.humanId);
+  }
   if (q.has('legend')) legend.show(f, e);
   document.title = `shot ready ${Math.floor(w.time)}s`;
 }
+
+// Dev-only hook for automated touch tests (world <-> screen mapping). Stripped from production builds.
+if (import.meta.env.DEV)
+  (window as unknown as { __bf: unknown }).__bf = {
+    cam,
+    match: () => match,
+    toClient(wx: number, wy: number) {
+      const r = canvas.getBoundingClientRect();
+      return { x: r.left + ((wx - cam.x) * cam.z * r.width) / cam.vw, y: r.top + ((wy - cam.y) * cam.z * r.height) / cam.vh };
+    },
+  };

@@ -269,3 +269,8 @@ table.dmg td.bad { background: #5a1f24; color: #ffb8b8; }
 
 /* pixel art sprites in HUD icons stay crisp */
 #build-buttons canvas, #unit-chips canvas, .lrow canvas { image-rendering: pixelated; }
+
+/* ---------- touch: zoomed battlefield ---------- */
+/* overview strip of the whole bridge (touch layout only); tap or drag it to look there */
+#minimap { position: absolute; top: 62px; right: 12px; width: 300px; height: 66px; border-radius: 6px; pointer-events: auto; touch-action: none; z-index: 2; }
+#minimap.hidden { display: none; }

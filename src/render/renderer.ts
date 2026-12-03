@@ -7,6 +7,7 @@ import { BLOOM_TIME, MAX_RANK, type Building, type SimEvent, type World } from '
 import { ART, drawSprite, drawSpriteFeet, hasSprite, spriteSize } from './pixel/atlas';
 import { battlefield } from './pixel/background';
 import { PIXEL_ART } from './pixel/mode';
+import { Camera } from './camera';
 
 export const TEAM_COLORS = ['#4aa3ff', '#ff5a5a'];
 
@@ -41,16 +42,19 @@ export class Renderer {
   private scale = 1;
   private buffRing: (string | null)[] = [null, null];
   private tailwind = [false, false];
+  /** what part of the world the canvas shows (identity on desktop, zoomed on touch) */
+  readonly cam = new Camera();
 
   constructor(private canvas: HTMLCanvasElement) {
     this.ctx = canvas.getContext('2d')!;
   }
 
-  resize(cssScale: number) {
+  /** cssScale: stage scale; viewW/viewH: canvas size in stage px (default: the whole 1280x720 field) */
+  resize(cssScale: number, viewW = L.W, viewH = L.H) {
     const dpr = Math.min(window.devicePixelRatio || 1, 2);
     this.scale = cssScale * dpr;
-    this.canvas.width = Math.round(L.W * this.scale);
-    this.canvas.height = Math.round(L.H * this.scale);
+    this.canvas.width = Math.round(viewW * this.scale);
+    this.canvas.height = Math.round(viewH * this.scale);
   }
 
   clearFx() {
@@ -106,7 +110,9 @@ export class Renderer {
 
   draw(w: World, v: ViewState, now: number) {
     const c = this.ctx;
-    c.setTransform(this.scale, 0, 0, this.scale, 0, 0);
+    const k = this.scale * this.cam.z;
+    // round the offset to whole backing pixels so pixel art doesn't shimmer while panning
+    c.setTransform(k, 0, 0, k, Math.round(-this.cam.x * k), Math.round(-this.cam.y * k));
     c.imageSmoothingEnabled = !PIXEL_ART;
     if (PIXEL_ART) this.drawPixelBackground(w, v);
     else this.drawBackground(w, v);

@@ -213,7 +213,9 @@ export class Hud {
       $('#sel-title', panel).textContent = buildDef ? `Placing: ${buildDef.name}` : 'Nothing selected';
       $('#sel-info', panel).textContent = buildDef
         ? describe(buildDef)
-        : 'Pick a building (1–8), then click a tile on your highlighted grid. Click your own building to upgrade it.';
+        : document.body.classList.contains('touch')
+          ? 'Pick a building, then tap a tile on your grid twice. Tap your own building to upgrade it. Drag the battlefield or the map strip to look around.'
+          : 'Pick a building (1–8), then click a tile on your highlighted grid. Click your own building to upgrade it.';
       ($('#sel-actions', panel) as HTMLElement).style.display = 'none';
       return;
     }

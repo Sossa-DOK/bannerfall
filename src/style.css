@@ -266,3 +266,6 @@ table.dmg td.bad { background: #5a1f24; color: #ffb8b8; }
 .compact #deploy-btn .cnt { font-size: 14px; }
 .compact #auto-btn { font-size: 16px; padding: 0 12px; }
 .touch #deploy-btn .k { display: none; }
+
+/* pixel art sprites in HUD icons stay crisp */
+#build-buttons canvas, #unit-chips canvas, .lrow canvas { image-rendering: pixelated; }

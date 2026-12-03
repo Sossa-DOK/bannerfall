@@ -4,6 +4,9 @@ import * as L from '../sim/layout';
 import { getCard } from '../data/cards';
 import { ATTACK_COLORS, drawBuildingIcon, drawUnitShape } from './shapes';
 import { BLOOM_TIME, MAX_RANK, type Building, type SimEvent, type World } from '../sim/world';
+import { ART, drawSprite, drawSpriteFeet, hasSprite, spriteSize } from './pixel/atlas';
+import { battlefield } from './pixel/background';
+import { PIXEL_ART } from './pixel/mode';
 
 export const TEAM_COLORS = ['#4aa3ff', '#ff5a5a'];
 
@@ -31,7 +34,7 @@ export interface ViewState {
   aim?: { x: number; y: number; r: number; valid: boolean } | null;
 }
 
-/** Gray-box renderer: reads the world, never changes it. */
+/** Battlefield renderer (pixel art by default, gray-box with ?art=classic): reads the world, never changes it. */
 export class Renderer {
   private ctx: CanvasRenderingContext2D;
   private fx: Fx[] = [];
@@ -104,7 +107,9 @@ export class Renderer {
   draw(w: World, v: ViewState, now: number) {
     const c = this.ctx;
     c.setTransform(this.scale, 0, 0, this.scale, 0, 0);
-    this.drawBackground(w, v);
+    c.imageSmoothingEnabled = !PIXEL_ART;
+    if (PIXEL_ART) this.drawPixelBackground(w, v);
+    else this.drawBackground(w, v);
     for (const b of w.buildings) this.drawBuilding(w, b, v, now);
     this.drawPlacement(w, v);
     this.drawZones(w, now);
@@ -114,7 +119,7 @@ export class Renderer {
       c.lineWidth = 3;
       c.strokeRect(h.x - 4, h.y - 4, h.w + 8, h.h + 8);
     }
-    for (const core of w.cores) this.drawCore(core.team, core.x, core.y, core.hp / core.maxHp, core.alive);
+    for (const core of w.cores) this.drawCore(core.team, core.x, core.y, core.hp / core.maxHp, core.alive, now);
     // ground first, then flyers on top
     this.buffRing = [0, 1].map((t) => (w.hasBuff(t, 'plating') ? '#d0d8e8' : w.hasBuff(t, 'rally') ? '#ffd84a' : null));
     this.tailwind = [0, 1].map((t) => w.hasBuff(t, 'tailwind'));
@@ -131,6 +136,31 @@ export class Renderer {
       c.fill();
       c.stroke();
       c.setLineDash([]);
+    }
+  }
+
+  /** Pixel art battlefield: cached 640x360 art, then the per-player frame, banner and label on top. */
+  private drawPixelBackground(w: World, v: ViewState) {
+    const c = this.ctx;
+    c.drawImage(battlefield(w.players.map((p) => ({ team: p.team, slot: p.slot }))), 0, 0, L.W, L.H);
+    for (const p of w.players) {
+      const r = L.gridRect(p.team, p.slot);
+      const mine = p.id === v.humanId;
+      c.strokeStyle = TEAM_COLORS[p.team];
+      c.globalAlpha = mine ? 0.9 : 0.45;
+      c.lineWidth = 2;
+      c.strokeRect(r.x - 1, r.y - 1, r.w + 2, r.h + 2);
+      c.globalAlpha = 1;
+      // war banner just outside the grid, on the island side away from the lane
+      const bx = p.team === 0 ? r.x - 14 : r.x + r.w + 14;
+      drawSpriteFeet(c, `banner_${p.faction}`, bx, r.y + 34, p.team, p.team === 1);
+      c.fillStyle = mine ? '#ffffff' : 'rgba(255,255,255,0.6)';
+      c.font = 'bold 13px system-ui, sans-serif';
+      c.textAlign = p.team === 0 ? 'left' : 'right';
+      c.textBaseline = 'bottom';
+      const label = `${p.name} · ${FACTIONS[p.faction].name}`;
+      const ly = p.slot === 0 ? r.y - 4 : r.y + r.h + 17;
+      c.fillText(label, p.team === 0 ? r.x : r.x + r.w, ly);
     }
   }
 
@@ -207,13 +237,17 @@ export class Renderer {
       c.fill();
     }
 
-    c.fillStyle = fac.dark;
-    tileShape(c, fac.shape, b.x, b.y, s);
-    c.fill();
-    c.strokeStyle = TEAM_COLORS[b.team];
-    c.lineWidth = 2;
-    c.stroke();
-    drawBuildingIcon(c, b.def, b.x, b.y + 1, s, fac.color, b.team === 0 ? 1 : -1);
+    if (PIXEL_ART && hasSprite(b.def.id)) {
+      drawSpriteFeet(c, b.def.id, b.x, b.y + L.TILE / 2 - ART, b.team, b.team === 1);
+    } else {
+      c.fillStyle = fac.dark;
+      tileShape(c, fac.shape, b.x, b.y, s);
+      c.fill();
+      c.strokeStyle = TEAM_COLORS[b.team];
+      c.lineWidth = 2;
+      c.stroke();
+      drawBuildingIcon(c, b.def, b.x, b.y + 1, s, fac.color, b.team === 0 ? 1 : -1);
+    }
     if (b.silenceT > 0) {
       c.strokeStyle = '#c08cff';
       c.lineWidth = 3;
@@ -273,8 +307,25 @@ export class Renderer {
     if (v.buildDef.tower) rangeRing(c, t.x, t.y, v.buildDef.tower.range, v.buildDef.tower.minRange);
   }
 
-  private drawCore(team: number, x: number, y: number, frac: number, alive: boolean) {
+  private drawCore(team: number, x: number, y: number, frac: number, alive: boolean, now: number) {
     const c = this.ctx;
+    if (PIXEL_ART) {
+      drawSprite(c, 'heartstone_base', x, y + 30, team, team === 1);
+      c.globalAlpha = alive ? 0.55 + 0.45 * frac : 0.25;
+      const bob = alive ? Math.round(Math.sin(now * 2 + team) * 1.5) * ART : 0;
+      drawSprite(c, 'heartstone', x, y - 4 + bob, team, team === 1);
+      c.globalAlpha = 1;
+      c.strokeStyle = 'rgba(0,0,0,0.45)';
+      c.lineWidth = 4;
+      c.beginPath();
+      c.arc(x, y, L.CORE_R + 6, 0, Math.PI * 2);
+      c.stroke();
+      c.strokeStyle = '#ffffff';
+      c.beginPath();
+      c.arc(x, y, L.CORE_R + 6, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * Math.max(0, frac));
+      c.stroke();
+      return;
+    }
     c.fillStyle = '#1d1b29';
     c.beginPath();
     c.arc(x, y, L.CORE_R, 0, Math.PI * 2);
@@ -317,19 +368,38 @@ export class Renderer {
 
   private drawUnit(u: World['units'][number], now: number) {
     const c = this.ctx;
-    const r = u.radius;
+    const pixel = PIXEL_ART && hasSprite(u.def.id);
+    let r = u.radius;
     let y = u.y;
-    if (u.flying) {
-      c.fillStyle = 'rgba(0,0,0,0.3)';
-      c.beginPath();
-      c.ellipse(u.x, u.y + 6, r, r * 0.45, 0, 0, Math.PI * 2);
-      c.fill();
-      y = u.y - 12 + Math.sin(now * 4 + u.id) * 1.5;
+    if (pixel) {
+      const sz = spriteSize(u.def.id);
+      // team-tinted shadow on the ground, under flyers too
+      c.fillStyle = u.team === 0 ? 'rgba(20,40,120,0.55)' : 'rgba(120,20,40,0.55)';
+      const sw = Math.max(6, Math.round((sz.w * ART * 0.6) / ART) * ART);
+      const sx = Math.round((u.x - sw / 2) / ART) * ART;
+      const sy = Math.round((u.y + (u.flying ? 6 : (sz.h * ART) / 2 - ART)) / ART) * ART;
+      c.fillRect(sx, sy, sw, ART);
+      c.fillRect(sx + ART, sy + ART, sw - 2 * ART, ART);
+      if (u.flying) y = u.y - 12 + Math.round(Math.sin(now * 4 + u.id) * 1.5) * ART * 0.5;
+      else y = u.y - ((Math.floor(now * 6 + u.id * 0.37) & 1) ? ART * 0.5 : 0);
+      if (u.stunT > 0) y -= 8;
+      if (u.echo) c.globalAlpha = 0.7;
+      drawSprite(c, u.def.id, u.x, y, u.team, u.team === 1, u.echo ? 'echo' : 'normal');
+      c.globalAlpha = 1;
+      r = Math.max(r, (sz.h * ART) / 2 - 2);
+    } else {
+      if (u.flying) {
+        c.fillStyle = 'rgba(0,0,0,0.3)';
+        c.beginPath();
+        c.ellipse(u.x, u.y + 6, r, r * 0.45, 0, 0, Math.PI * 2);
+        c.fill();
+        y = u.y - 12 + Math.sin(now * 4 + u.id) * 1.5;
+      }
+      if (u.stunT > 0) y -= 8; // snatched into the air
+      if (u.echo) c.globalAlpha = 0.5;
+      drawUnitShape(c, u.def.id, u.x, y, r, u.echo ? '#a8ffe0' : TEAM_COLORS[u.team], r >= 13 ? 3 : 2, u.team === 0 ? 1 : -1);
+      c.globalAlpha = 1;
     }
-    if (u.stunT > 0) y -= 8; // snatched into the air
-    if (u.echo) c.globalAlpha = 0.5;
-    drawUnitShape(c, u.def.id, u.x, y, r, u.echo ? '#a8ffe0' : TEAM_COLORS[u.team], r >= 13 ? 3 : 2, u.team === 0 ? 1 : -1);
-    c.globalAlpha = 1;
     if (u.charge && (u.team === 0 ? u.x > L.W / 2 : u.x < L.W / 2)) {
       // Charge: little gold pennant over units from a big wave while they're on the enemy's half
       const d = u.team === 0 ? 1 : -1;
@@ -375,7 +445,7 @@ export class Renderer {
       c.arc(u.x + r, y - r, 2.5, 0, Math.PI * 2);
       c.fill();
     }
-    if (u.flying) {
+    if (u.flying && !pixel) {
       c.strokeStyle = 'rgba(255,255,255,0.7)';
       c.lineWidth = 1.5;
       line(c, u.x - r - 5, y - 3, u.x - r, y);
@@ -389,7 +459,7 @@ export class Renderer {
       c.fillStyle = 'rgba(155, 227, 107, 0.8)';
       c.fillRect(u.x - 2, y + r + 2, 4, 2);
     }
-    if (u.hp < u.maxHp) hpBar(c, u.x, y - r - 5, Math.max(12, r * 2), u.hp / u.maxHp);
+    if (u.hp < u.maxHp) hpBar(c, u.x, y - r - 5, Math.max(12, u.radius * 2), u.hp / u.maxHp);
   }
 
   private drawFx(now: number) {
@@ -414,6 +484,20 @@ export class Renderer {
           break;
         case 'death':
           c.fillStyle = f.color;
+          if (PIXEL_ART) {
+            // pixel burst: eight chunks flying outwards
+            const d = f.r! * (0.3 + k);
+            const sz = f.r! > 20 ? 6 : 4;
+            for (let i = 0; i < 8; i++) {
+              const a = (Math.PI / 4) * i + 0.3;
+              const px = Math.round((f.x + Math.cos(a) * d) / ART) * ART;
+              const py = Math.round((f.y + Math.sin(a) * d) / ART) * ART;
+              c.fillRect(px - sz / 2, py - sz / 2, sz, sz);
+            }
+            c.fillStyle = '#ffffff';
+            if (k < 0.3) c.fillRect(Math.round(f.x / ART) * ART - 4, Math.round(f.y / ART) * ART - 4, 8, 8);
+            break;
+          }
           c.beginPath();
           c.arc(f.x, f.y, f.r! * (0.4 + k), 0, Math.PI * 2);
           c.fill();

@@ -2,6 +2,8 @@ import { ARMORS, DAMAGE, cap, strongVs, weakVs } from '../data/damage';
 import { FACTIONS, FACTION_IDS } from '../data/factions';
 import type { ArmorType, AttackType, BuildingDef, FactionId, UnitDef } from '../data/types';
 import { ATTACK_COLORS, drawUnitShape } from '../render/shapes';
+import { drawSpriteIcon, hasSprite } from '../render/pixel/atlas';
+import { PIXEL_ART } from '../render/pixel/mode';
 import type { World } from '../sim/world';
 
 const ATTACKS: AttackType[] = ['pierce', 'normal', 'siege', 'magic'];
@@ -154,8 +156,12 @@ export class Legend {
 
     this.el.querySelectorAll<HTMLCanvasElement>('canvas[data-unit]').forEach((cv) => {
       const c = cv.getContext('2d')!;
-      c.scale(2, 2);
       const id = cv.dataset.unit!;
+      if (PIXEL_ART && hasSprite(id)) {
+        drawSpriteIcon(c, id, cv.width, cv.height, Number(cv.dataset.dir) < 0 ? 1 : 0, Number(cv.dataset.dir) < 0, 4);
+        return;
+      }
+      c.scale(2, 2);
       const def = Object.values(FACTIONS).flatMap((f) => f.buildings).find((b) => b.spawn?.unit.id === id)!.spawn!.unit;
       drawUnitShape(c, id, 20, 17, Math.min(12, def.size * 0.9), '#ffffff', 1.5, Number(cv.dataset.dir));
     });

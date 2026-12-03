@@ -2,6 +2,8 @@ import { cap, strongVs, weakVs } from '../data/damage';
 import { CARD_UNLOCK, getCard } from '../data/cards';
 import { FACTIONS } from '../data/factions';
 import { drawBuildingIcon, drawUnitShape } from '../render/shapes';
+import { drawSpriteIcon, hasSprite } from '../render/pixel/atlas';
+import { PIXEL_ART } from '../render/pixel/mode';
 import { TEAM_COLORS } from '../render/renderer';
 import type { BuildingDef } from '../data/types';
 import { OVERTIME_AT, TIER_TIMES, INCOME_INTERVAL, MAX_RANK, OVERCLOCK_TIME, RESERVE_CAP, rankMult, type Building, type World } from '../sim/world';
@@ -83,8 +85,11 @@ export class Hud {
           cv.width = 44;
           cv.height = 44;
           const cx = cv.getContext('2d')!;
-          cx.scale(2, 2);
-          drawUnitShape(cx, id, 11, 11, Math.min(8, c.def.size * 0.75), TEAM_COLORS[p.team], 1.5, p.team === 0 ? 1 : -1);
+          if (PIXEL_ART && hasSprite(id)) drawSpriteIcon(cx, id, 44, 44, p.team, p.team === 1);
+          else {
+            cx.scale(2, 2);
+            drawUnitShape(cx, id, 11, 11, Math.min(8, c.def.size * 0.75), TEAM_COLORS[p.team], 1.5, p.team === 0 ? 1 : -1);
+          }
           const n = document.createElement('b');
           n.textContent = String(c.n);
           b.append(cv, n);
@@ -135,8 +140,11 @@ export class Hud {
         <span class="nm">${def.name}</span><span class="cost">${def.cost}g</span><span class="lock"></span>`;
       const cv = el.querySelector('canvas')!;
       const cx = cv.getContext('2d')!;
-      cx.scale(2, 2);
-      drawBuildingIcon(cx, def, 17, 14, 30, fac.color);
+      if (PIXEL_ART && hasSprite(def.id)) drawSpriteIcon(cx, def.id, 68, 52, w.players[humanId].team, false);
+      else {
+        cx.scale(2, 2);
+        drawBuildingIcon(cx, def, 17, 14, 30, fac.color);
+      }
       el.addEventListener('click', () => this.h.selectBuild(def));
       bar.appendChild(el);
       return { def, el };

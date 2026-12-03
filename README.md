@@ -2,7 +2,7 @@
 
 A browser **lane-battler** prototype aimed at [CrazyGames](https://www.crazygames.com). You never control units directly: you **build** barracks, towers and economy buildings on your grid, and your armies march across a glowing lightbridge and fight on their own. Destroy the enemy **Heartstone** to win.
 
-Set in the **Shardlands**, a shattered world of floating islands. This is a gray-box prototype: simple shapes, no art assets, built to test whether the game is fun.
+Set in the **Shardlands**, a shattered world of floating islands. Drawn in pixel art: the battlefield is a 640×360 art grid (one art pixel = two game pixels), with sprites authored as pixel maps in `src/render/pixel/sprites.ts` (palette, team cloth and auto-outline rules are at the top of that file). Add `?art=classic` to the URL to get the old gray-box shapes back.
 
 ## Factions
 
